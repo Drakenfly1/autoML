@@ -57,3 +57,20 @@ Dans le studio, vérifier la mention **Stockage partagé · PostgreSQL** sous Pr
 - Les fichiers binaires sont dans PostgreSQL (BYTEA), ce qui permet de valider les données et leurs métadonnées ensemble. Surveiller la capacité et le trafic du forfait. Pour des volumes importants, prévoir un stockage objet séparé. Le studio ne crée aucun bucket Supabase Storage.
 - Prévoir jusqu’à quatre connexions PostgreSQL par serveur. Les exécutions restent gérées par le processus qui les a lancées. En mode partagé, un redémarrage ne marque pas les travaux d’autres serveurs en échec. Un travail orphelin doit être annulé puis relancé. Il n’y a pas encore de reprise distribuée automatique.
 - La configuration a été validée sur PostgreSQL 16 local. Toutes les commandes d’intégration du workflow GitHub utilisent une base éphémère dédiée. Ne jamais utiliser la base de production comme cible de tests.
+
+## Windows · erreur SSL certificate verify failed
+
+Le client PostgreSQL dans Docker doit pouvoir vérifier le certificat du serveur. Une connexion pgAdmin à localhost concerne uniquement le serveur local. Ne changez pas son mot de passe.
+
+Depuis le tableau de bord du projet Supabase, chercher **Database → Settings → SSL Configuration** et télécharger le certificat racine de la base. Enregistrer le fichier PEM sous `.secrets/supabase-ca.crt` dans le dépôt. Ne pas remplacer `.secrets/database-url`. Éviter les certificats récupérés sur une connexion non vérifiée.
+
+Dans PowerShell, depuis le dossier autoML, avec l’image déjà construite et le secret de connexion présent, exécuter les commandes suivantes.
+
+```powershell
+$dc = @("-f", "compose.yaml", "-f", "compose.supabase.yaml", "-f", "compose.supabase.tls.yaml")
+docker compose @dc run --rm studio python migrate.py
+```
+
+Après « Schéma PostgreSQL prêt. », reprendre à l’étape 2. Pour la suite, conserver les trois fichiers Compose avec `docker compose @dc` dans la même session PowerShell. Le paramètre NEXORA_CA_FILE conserve la vérification du nom du serveur et de la chaîne TLS. La surcharge compose.ca.yaml utilisée pour le proxy HTTP est indépendante.
+
+Si l’erreur TLS persiste, vérifier que l’hôte est celui du Session pooler du projet, que le certificat est au format PEM et que le réseau ne substitue pas un certificat d’entreprise. Ne pas désactiver la vérification TLS.

@@ -1,0 +1,10 @@
+# Add after compose.supabase.yaml when the server uses a private CA.
+services:
+  studio:
+    environment:
+      NEXORA_CA_FILE: /run/secrets/nexora_ca
+    secrets:
+      - nexora_ca
+secrets:
+  nexora_ca:
+    file: ./.secrets/supabase-ca.crt
