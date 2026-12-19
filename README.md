@@ -26,6 +26,8 @@ Sous Windows, activer l’environnement avec `.venv\Scripts\Activate.ps1`. Utili
 
 ## Premier entraînement
 
+[Télécharger les trois CSV de test et voir les cibles à sélectionner](exemples/README.md)
+
 1. Créer un projet et importer un CSV UTF-8 avec en-têtes uniques. Le fichier peut utiliser la virgule, le point-virgule, la tabulation ou la barre verticale. Utiliser le point décimal.
 2. Examiner les valeurs absentes, les distributions et les doublons. Cliquer sur **Configurer** et choisir la cible. Vérifier la proposition de tâche, en particulier pour les entiers.
 3. Exclure les identifiants et les variables qui dévoilent le résultat. N’utiliser que des observations indépendantes. Choisir la métrique et la préférence de stabilité.
