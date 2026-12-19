@@ -727,3 +727,123 @@ pre {
 [hidden] {
   display: none !important;
 }
+.flow-head {
+  margin-top: 18px;
+}
+.pipeline {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 24px 19px;
+  margin: 22px 0 30px;
+  padding: 22px;
+  border-radius: 24px;
+  background:
+    radial-gradient(var(--border) 1px, transparent 1px) 0 0/13px 13px,
+    var(--bg);
+}
+.node {
+  position: relative;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 13px;
+  border: 1px solid var(--border);
+  background: var(--paper);
+  border-radius: 19px;
+  padding: 16px 2px;
+  overflow-wrap: anywhere;
+}
+.node span {
+  font-size: 12px;
+  color: var(--mute);
+}
+.node svg {
+  border-radius: 60%;
+  background: var(--shade);
+  width: 32px;
+  height: 32px;
+  padding: 7px;
+}
+.node.done svg,
+.pill.done {
+  background: #d7f9ea;
+  color: #056345;
+}
+.node.running svg,
+.node.queued svg {
+  background: #5944dc;
+  color: white;
+  animation: glow 1.35s infinite alternate;
+}
+.node.failed svg,
+.pill.failed {
+  background: #ffe3df;
+  color: #9d3428;
+}
+.node.pending {
+  color: var(--mute);
+}
+.node[aria-pressed="true"] {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+.node:after {
+  position: absolute;
+  content: "→";
+  right: -17px;
+  color: var(--mute);
+}
+.node:nth-child(5):after {
+  content: "↓";
+  right: 45%;
+  bottom: -23px;
+}
+.node:nth-child(n + 6) {
+  grid-row: 2;
+}
+.node:nth-child(n + 6):after {
+  content: "←";
+  left: -17px;
+  right: auto;
+}
+.node:nth-child(6) {
+  grid-column: 5;
+}
+.node:nth-child(7) {
+  grid-column: 4;
+}
+.node:nth-child(8) {
+  grid-column: 3;
+}
+.node:nth-child(9) {
+  grid-column: 2;
+}
+.node:last-child:after {
+  display: none;
+}
+@keyframes glow {
+  to {
+    box-shadow: 0 0 0 6px #6852fa35;
+  }
+}
+@media (max-width: 1100px) {
+  .pipeline {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    padding: 10px;
+  }
+  .pipeline .node {
+    flex-direction: row;
+    padding: 9px 14px;
+    gap: 10px;
+  }
+  .node span {
+    margin-left: auto;
+  }
+  .pipeline .node:after {
+    content: "↓";
+    bottom: -20px;
+    left: 50%;
+    right: auto;
+  }
+}

@@ -17,7 +17,7 @@ def account(name):
 
 
 @pytest.mark.parametrize("classification", [True, False])
-def test_flow(classification):
+def test_flow(classification, monkeypatch):
     client = account("owner" + str(classification))
     other = account("other" + str(classification))
     pid = client.post("/api/projects", json=dict(name="Test")).json()["id"]
@@ -58,12 +58,42 @@ def test_flow(classification):
     j = run()
     r = j["result"]
     assert len(r["trials"]) == 16 and len(r["schema"]) == 2 and r["run"]
+    events = client.get(url + "/flows/" + j["id"]).json()["events"]
+    assert events[0]["state"] == "queued" and events[-1]["state"] == "done"
+    assert events[-2]["step"] == "Registre MLflow"
+    assert events[-1]["n"] == 16
+    download = url + "/models/" + j["id"] + "/export"
+    assert other.get(download).status_code == 403
+    package = client.get(download).content
+    assert (
+        client.post(
+            url + "/models/import", files={"file": ("bad.nexora", package[:-1])}
+        ).status_code
+        == 422
+    )
+    import artifacts
+
+    monkeypatch.setattr(artifacts, "fetch", lambda url, limit: package)
+    dest = (
+        "/api/"
+        + client.post("/api/projects", json={"name": "Autre espace"}).json()["id"]
+    )
+    link = dict(url="https://storage.googleapis.com/backup/test.nexora", kind="model")
+    assert other.post(url + "/cloud", json=link).status_code == 403
+    restored = client.post(dest + "/cloud", json=link).json()["id"]
+    snapshot = client.get(dest + "/state").json()
+    assert not snapshot["files"] and snapshot["active"] is None
+    assert client.post(dest + "/deploy/" + restored).is_success
     assert other.post(url + "/deploy/" + j["id"]).status_code == 403
     token = client.post(url + "/deploy/" + j["id"]).json()["token"]
     inputs = dict(inputs=dict(x=92, group=0))
     api = TestClient(app, headers={"Authorization": "Bearer " + token})
     p = api.post(url + "/predict", json=inputs)
     assert p.is_success, p.text
+    assert (
+        client.post(dest + "/predict", json=inputs).json()["prediction"]
+        == p.json()["prediction"]
+    )
     explained = api.post(
         url + "/predict", json=dict(**inputs, scenario=True, explain=True)
     ).json()
@@ -91,3 +121,30 @@ def test_flow(classification):
         config.update(parent=j["id"], replay=True)
         again = run()["result"]
         assert again["ranking"] == r["ranking"] and again["split"] == r["split"]
+
+
+def test_rejected_flow_and_cancel(monkeypatch):
+    import app as server
+
+    client = account("operator")
+    pid = client.post("/api/projects", json={"name": "Flow"}).json()["id"]
+    url = "/api/" + pid
+    dataset = client.post(
+        url + "/files",
+        files={"file": ("x.csv", "x,y\n" + "".join(f"{i},{i}\n" for i in range(60)))},
+    ).json()["id"]
+    config = dict(dataset=dataset, target="y", metric="F1 macro")
+    jid = client.post(url + "/jobs", json=config).json()["id"]
+    for _ in range(200):
+        log = client.get(url + "/flows/" + jid).json()
+        if log["state"] == "failed":
+            break
+        time.sleep(0.1)
+    assert log["state"] == "failed" and log["events"][1]["step"] == "Préparation"
+    assert account("outsider").get(url + "/flows/" + jid).status_code == 404
+    monkeypatch.setattr(server.pool, "submit", lambda *args: None)
+    jid = client.post(url + "/jobs", json=config).json()["id"]
+    assert client.post(url + "/cancel/" + jid).is_success
+    assert (
+        client.get(url + "/flows/" + jid).json()["events"][-1]["state"] == "cancelled"
+    )

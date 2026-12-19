@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 import engine as ml
+import artifacts
 
 root = Path(os.getenv("NEXORA_HOME", "var")).resolve()
 root.mkdir(exist_ok=True, parents=True)
@@ -67,6 +68,16 @@ with db() as con:
  CREATE TABLE IF NOT EXISTS events(pid TEXT,job TEXT,ts REAL,ms REAL,bins TEXT,status INTEGER);
  CREATE INDEX IF NOT EXISTS by_job ON events(job,ts);
  CREATE TABLE IF NOT EXISTS audit(pid TEXT,email TEXT,action TEXT,ts REAL);
+ CREATE TABLE IF NOT EXISTS installation(id INTEGER PRIMARY KEY, signing_key BLOB);
+ INSERT OR IGNORE INTO installation VALUES (1,randomblob(32));
+ CREATE TABLE IF NOT EXISTS flow_log(jid TEXT,state TEXT,step TEXT,n INTEGER,ts REAL);
+ CREATE INDEX IF NOT EXISTS by_flow ON flow_log(jid);
+ CREATE TRIGGER IF NOT EXISTS flow_created AFTER INSERT ON jobs BEGIN
+   INSERT INTO flow_log VALUES (NEW.id,NEW.state,NEW.step,NEW.n,NEW.created);
+ END;
+ CREATE TRIGGER IF NOT EXISTS flow_changed AFTER UPDATE OF step,state,n ON jobs BEGIN
+   INSERT INTO flow_log VALUES (NEW.id,NEW.state,NEW.step,NEW.n,(julianday('now')-2440587.5)*86400);
+ END;
  UPDATE jobs SET state='failed',step='Serveur redémarré' WHERE state IN ('queued','running');
  """)
 
@@ -240,7 +251,10 @@ def state(pid: str, m=Depends(access)):
 @app.post("/api/{pid}/files")
 def upload(pid: str, file: UploadFile, m=Depends(edit)):
     require(bool(file.filename), "Fichier requis", 422)
-    raw = file.file.read(20000001)
+    return store_csv(pid, file.filename, file.file.read(artifacts.MAX_CSV + 1), m)
+
+
+def store_csv(pid, filename, raw, m):
     require(len(raw) <= 20000000, "Limite de 20 Mo", 413)
     try:
         profile = ml.profile(ml.parse(raw))
@@ -252,11 +266,11 @@ def upload(pid: str, file: UploadFile, m=Depends(edit)):
         "INSERT INTO files VALUES (?,?,?,?,?)",
         fid,
         pid,
-        file.filename,
+        filename,
         hashlib.sha256(raw).hexdigest(),
         json.dumps(profile, allow_nan=False),
     )
-    audit(pid, m, "Import · " + file.filename)
+    audit(pid, m, "Import · " + filename)
     return dict(id=fid)
 
 
@@ -284,7 +298,10 @@ def worker(jid, c, previous):
         ):
             raise Cancelled
 
-    if not write("UPDATE jobs SET state='running' WHERE id=? AND state='queued'", jid):
+    if not write(
+        "UPDATE jobs SET state='running',step='Préparation' WHERE id=? AND state='queued'",
+        jid,
+    ):
         return
     try:
         raw = (root / c["dataset"]).read_bytes()
@@ -486,6 +503,87 @@ def monitor(pid: str, m=Depends(access)):
         p95=float(ml.np.percentile([l["ms"] for l in logs], 95)) if logs else None,
         drift=ml.drift(r["schema"], [json.loads(l["bins"]) for l in sample]),
     )
+
+
+@app.get("/api/{pid}/flows/{jid}")
+def flow(pid: str, jid: str, m=Depends(access)):
+    found = rows(
+        "SELECT id,state,step,n,created FROM jobs WHERE pid=? AND id=?", pid, jid
+    )
+    require(found, "Exécution introuvable", 404)
+    log = rows("SELECT state,step,n,ts FROM flow_log WHERE jid=? ORDER BY rowid", jid)
+    return dict(**found[0], events=log, now=time.time())
+
+
+def signing_key():
+    return rows("SELECT signing_key FROM installation WHERE id=1")[0]["signing_key"]
+
+
+@app.get("/api/{pid}/models/{jid}/export")
+def export_model(pid: str, jid: str, m=Depends(admin)):
+    c, r = job(pid, jid)
+    raw = artifacts.pack(signing_key(), c, r, (root / (jid + ".model")).read_bytes())
+    audit(pid, m, "Export de modèle · " + jid)
+    return Response(
+        raw,
+        media_type="application/octet-stream",
+        headers={"Content-Disposition": f'attachment; filename="{jid}.nexora"'},
+    )
+
+
+def restore(pid, m, raw):
+    require(len(raw) <= artifacts.MAX_MODEL, "Limite de 100 Mo", 413)
+    c, r, binary = artifacts.unpack(signing_key(), raw)
+    # Never reuse source project IDs to read data in the destination.
+    match = rows("SELECT id FROM files WHERE pid=? AND hash=?", pid, c["hash"])
+    dataset = match[0]["id"] if match else ""
+    c.update(dataset=dataset, parent=None, replay=False)
+    jid = uid()
+    path = root / (jid + ".model")
+    path.write_bytes(binary)
+    try:
+        load(jid, r).predict(
+            ml.pd.DataFrame([{f["name"]: f["base"] for f in r["schema"]}])
+        )
+        write(
+            "INSERT INTO jobs VALUES (?,?,?,?,'done','Modèle importé',?,?,?)",
+            jid,
+            pid,
+            dataset,
+            json.dumps(c),
+            len(r["trials"]),
+            json.dumps(r),
+            time.time(),
+        )
+    except Exception:
+        path.unlink(missing_ok=True)
+        raise HTTPException(
+            422, "Ce pipeline ne peut pas être chargé sur cette installation."
+        ) from None
+    audit(pid, m, "Import de modèle · " + jid)
+    return dict(id=jid)
+
+
+@app.post("/api/{pid}/models/import")
+def import_model(pid: str, file: UploadFile, m=Depends(admin)):
+    return restore(pid, m, file.file.read(artifacts.MAX_MODEL + 1))
+
+
+class CloudSource(BaseModel):
+    url: str = Field(max_length=8192)
+    kind: Literal["csv", "model"]
+    name: str = Field(default="cloud.csv", max_length=120)
+
+
+@app.post("/api/{pid}/cloud")
+def cloud(pid: str, data: CloudSource, m=Depends(edit)):
+    model = data.kind == "model"
+    if model:
+        require(m["role"] == "admin")
+    raw = artifacts.fetch(data.url, artifacts.MAX_MODEL if model else artifacts.MAX_CSV)
+    if model:
+        return restore(pid, m, raw)
+    return store_csv(pid, data.name.strip() or "cloud.csv", raw, m)
 
 
 app.mount("/", StaticFiles(directory="web", html=True))

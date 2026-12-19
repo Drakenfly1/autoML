@@ -12,6 +12,7 @@ const pages = [
   ["Déploiements", "rocket"],
   ["Suivi", "activity"],
   ["Projet", "settings"],
+  ["Flows", "waypoints"],
 ];
 const link = (n, t) =>
   `<a class="primary" href="#${n}">${t} ${icon("arrow-right")}</a>`;
@@ -184,9 +185,16 @@ async function render() {
     state = fresh;
   }
   const content = project
-    ? await [home, files, experiments, models, deployment, monitor, settings][
-        page
-      ]()
+    ? await [
+        home,
+        files,
+        experiments,
+        models,
+        deployment,
+        monitor,
+        settings,
+        flows,
+      ][page]()
     : `<div class="card"><div class="tag">Premiers pas</div><h1>Votre premier projet</h1><p>Un projet regroupe vos fichiers, vos expériences et votre API.</p>${projectForm()}</div>`;
   if (current !== stamp) return;
   $("#app").innerHTML =
@@ -203,6 +211,7 @@ async function render() {
   )
     poll = setTimeout(refresh, 1500);
   if ($("#drop")) setupDrop();
+  if (page === 7 && project) follow();
 }
 async function refresh() {
   try {
@@ -251,7 +260,7 @@ function home() {
    .join("")}</div>`;
 }
 function files() {
-  return `<small>Bibliothèque</small><h1>Données</h1>${canEdit() ? `<form id="upload"><label class="drop" id="drop">${icon("cloud-upload")}<h2>Déposez votre CSV ici</h2><p>UTF-8 · 20 Mo maximum · 20 à 100 000 lignes</p><input type="file" name="file" accept=".csv,text/csv" required></label></form>` : "<p>Accès en lecture seule</p>"}
+  return `<small>Bibliothèque</small><div class="row"><h1>Données</h1>${canEdit() ? action("cloud:csv", "Importer du cloud", "cloud-upload") : ""}</div>${canEdit() ? `<form id="upload"><label class="drop" id="drop">${icon("cloud-upload")}<h2>Déposez votre CSV ici</h2><p>UTF-8 · 20 Mo maximum · 20 à 100 000 lignes</p><input type="file" name="file" accept=".csv,text/csv" required></label></form>` : "<p>Accès en lecture seule</p>"}
  ${state.files
    .map(
      (f, i) =>
@@ -334,13 +343,20 @@ function historyList() {
       .map(
         (
           j,
-        ) => `<section class="card"><div class="row"><b>${esc(fileFor(j.dataset).name)} → ${esc(j.config.target)}</b><span class="pill">${esc(j.step)}</span></div><p>${date(j.created)} · ${j.id.slice(0, 7)} · ${j.config.metric} ${j.config.parent ? "· " + (j.config.replay ? "Rejeu" : "Réentraînement") + " de " + j.config.parent.slice(0, 7) : ""}</p>
- ${j.result ? action("view:" + j.id, "Voir le classement") : ["running", "queued"].includes(j.state) ? `<progress max="${1 + 5 * j.config.trials}" value="${j.n}"></progress>${j.n} / ${1 + 5 * j.config.trials} essais ${canEdit() ? action("cancel:" + j.id, "Annuler", "circle-stop") : ""}` : ""}</section>`,
+        ) => `<section class="card"><div class="row"><b>${esc(originName(j))} → ${esc(j.config.target)}</b><span class="pill">${esc(j.step)}</span></div><p>${date(j.created)} · ${j.id.slice(0, 7)} · ${j.config.metric} ${j.config.parent ? "· " + (j.config.replay ? "Rejeu" : "Réentraînement") + " de " + j.config.parent.slice(0, 7) : ""}</p>
+ ${action("flow:" + j.id, "Suivre le flow", "waypoints")} ${j.result ? action("view:" + j.id, "Voir le classement") : ["running", "queued"].includes(j.state) ? `<progress max="${1 + 5 * j.config.trials}" value="${j.n}"></progress>${j.n} / ${1 + 5 * j.config.trials} essais ${canEdit() ? action("cancel:" + j.id, "Annuler", "circle-stop") : ""}` : ""}</section>`,
       )
       .join("") || "<p>Aucune expérience lancée.</p>"
   );
 }
 function models() {
+  return (
+    (isAdmin()
+      ? action("cloud:model", "Importer un modèle", "cloud-upload")
+      : "") + modelDetail()
+  );
+}
+function modelDetail() {
   const done = state.jobs.filter((j) => j.result);
   if (!done.length)
     return empty(
@@ -356,12 +372,12 @@ function models() {
   const ordered = [...r.schema].sort((a, b) => b.importance - a.importance);
   const top = Math.max(...ordered.map((f) => Math.abs(f.importance)), 0.000001);
   return `<div class="tag">Registre MLflow</div><h1>Modèles</h1>
- ${choose("Expérience", "version", done.map((x) => opt(x.id, fileFor(x.dataset).name + " → " + x.config.target + " · " + x.id.slice(0, 7), x === j)).join(""))}
+ ${choose("Expérience", "version", done.map((x) => opt(x.id, originName(x) + " → " + x.config.target + " · " + x.id.slice(0, 7), x === j)).join(""))}
  <section class="card"><div class="row"><h2>${r.winner.family}</h2><span class="pill">${state.active === j.id ? "En service" : r.eligible ? "Déployable" : "Référence non dépassée"}</span></div>
  <p>${c.metric} · ${["MAE", "RMSE"].includes(c.metric) ? "Plus bas = meilleur" : "Plus haut = meilleur"} · ${r.train} lignes d’entraînement · ${r.test} lignes de test</p>
  <div class="grid"><div><small>Validation · ${c.folds} plis</small><h2>${fmt(r.winner.score)}</h2></div><div><small>Test réservé</small><h2>${fmt(r.score)}</h2></div></div>
  <div class="flex">${isAdmin() && r.eligible ? action("deploy:" + j.id, state.active === j.id ? "Renouveler la clé" : "Déployer", "rocket", "primary") : ""}
- ${canEdit() ? action("replay:" + j.id, "Rejouer", "rotate-ccw") + action("retrain:" + j.id, "Réentraîner", "git-fork") : ""}${action("export:" + j.id, "Rapport JSON", "file-spreadsheet")}</div></section>
+ ${isAdmin() ? `<a href="/api/${project.id}/models/${j.id}/export" download>Exporter .nexora</a>` : ""} ${canEdit() && j.dataset ? action("replay:" + j.id, "Rejouer", "rotate-ccw") + action("retrain:" + j.id, "Réentraîner", "git-fork") : ""}${action("export:" + j.id, "Rapport JSON", "file-spreadsheet")}</div></section>
  <div class="card"><h3>Influence des variables</h3><p>Perte moyenne de performance après trois permutations sur le test. Une valeur négative signale une amélioration après mélange. Ces associations ne prouvent pas une causalité.</p>
  ${ordered.map((f) => `<div class="row"><b>${esc(f.name)}</b>${fmt(f.importance)}</div><div class="bar"><i style="width:${(100 * Math.abs(f.importance)) / top}%;background:${f.importance < 0 ? "#ee9973" : "#7564eb"}"></i></div>`).join("")}</div>
  <div class="card"><h3>Classement des essais</h3><p>Utilité = score (opposé pour une erreur) − ${fmt(c.penalty || 0)} × écart-type.</p>${table(
@@ -470,6 +486,25 @@ document.addEventListener("click", async (e) => {
   button.disabled = true;
   try {
     switch (act) {
+      case "cloud":
+        cloudDialog(id);
+        break;
+      case "flow":
+        focusedRun = id;
+        chosenStage = null;
+        await go(7);
+        break;
+      case "stage":
+        chosenStage = Number(id);
+        await follow();
+        break;
+      case "retry": {
+        const j = state.jobs.find((x) => x.id === id);
+        focusedRun = (await request("jobs", j.config)).id;
+        chosenStage = null;
+        await render();
+        break;
+      }
       case "theme":
         localStorage.theme = document.documentElement.classList.toggle("dark")
           ? "dark"
@@ -568,6 +603,12 @@ document.addEventListener("click", async (e) => {
 document.addEventListener("change", async (e) => {
   const el = e.target;
   try {
+    if (el.name === "flowId") {
+      focusedRun = el.value;
+      chosenStage = null;
+      await render();
+      return;
+    }
     if (el.id === "projects") {
       localStorage.project = el.value;
       parent = selected = first = null;
@@ -617,20 +658,37 @@ document.addEventListener("submit", async (e) => {
         await request("members", v);
         await render();
         break;
+      case "cloud":
+      case "restore": {
+        const model = f.id === "restore" || cloudKind === "model";
+        const result =
+          f.id === "restore"
+            ? await request("models/import", fd)
+            : await request("cloud", { ...v, kind: cloudKind });
+        modal.close();
+        selected = result.id;
+        parent = null;
+        await go(model ? 3 : 1);
+        notice(model ? "Modèle restauré · activation manuelle" : "CSV importé");
+        break;
+      }
       case "upload":
         selected = (await request("files", fd)).id;
         parent = null;
         await render();
         break;
       case "train":
-        await request("jobs", {
-          ...v,
-          folds: Number(v.folds),
-          exclude: fd.getAll("exclude").filter((k) => k !== v.target),
-          parent: parent || null,
-        });
+        focusedRun = (
+          await request("jobs", {
+            ...v,
+            folds: Number(v.folds),
+            exclude: fd.getAll("exclude").filter((k) => k !== v.target),
+            parent: parent || null,
+          })
+        ).id;
         parent = null;
-        await render();
+        chosenStage = null;
+        await go(7);
         break;
       case "predict": {
         const j = active(),

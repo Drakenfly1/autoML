@@ -4,3 +4,4 @@
 !web/
 !web/**
 !requirements.txt
+!artifacts.py

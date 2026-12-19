@@ -38,6 +38,18 @@ Sous Windows, activer l’environnement avec `.venv\Scripts\Activate.ps1`. Utili
 
 [Connexion](docs/screens/connexion.png) · [Version mobile](docs/screens/mobile.png) · Captures Chromium de l’application avant import, compte masqué.
 
+## Flows et stockage cloud
+
+Après le lancement, **Flows** affiche chaque étape, sa durée et son journal. Cliquer sur une famille pour inspecter les essais. On peut annuler une exécution, relancer un échec et retrouver la version enregistrée dans MLflow.
+
+![Vue Flows et journal des essais](docs/screens/flows.png)
+
+- **Données → Importer du cloud** accepte une URL HTTPS directe vers un CSV sur S3, Google Cloud Storage, Azure Blob ou GitHub Raw.
+- **Modèles → Exporter .nexora** télécharge le pipeline et son rapport. Déposer le paquet dans un espace privé puis ouvrir **Importer un modèle** avec un lien signé ou le fichier local.
+- La restauration exige la même installation et une activation explicite. Elle fonctionne sans le CSV d’origine. Les formats pickle et joblib externes sont refusés.
+
+[Guide des flows, des permissions et des liens temporaires](docs/flows.md)
+
 ## Trois outils pour décider
 
 - **Préférence de stabilité** — À score moyen comparable, favoriser un modèle qui varie moins entre les partitions de validation.
