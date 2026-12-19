@@ -1,0 +1,14 @@
+services:
+  studio:
+    build: .
+    ports:
+      - "127.0.0.1:${NEXORA_PORT:-8765}:8000"
+    volumes:
+      - nexora:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/')"]
+      interval: 20s
+      timeout: 5s
+      retries: 4
+volumes:
+  nexora:

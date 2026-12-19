@@ -1,0 +1,6 @@
+*
+!app.py
+!engine.py
+!web/
+!web/**
+!requirements.txt

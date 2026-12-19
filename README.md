@@ -1,24 +1,59 @@
-# Nexora AI · AutoML
+# Nexora AI · Studio AutoML
 
-**Phase 0 — Conception soumise à validation.** Le dépôt contient les spécifications et une maquette navigable. Les traitements ML, les comptes et les API restent à construire.
+Application locale en français pour passer d’un CSV à une API de prédiction privée. Nexora compare cinq familles de modèles, explique les résultats et permet de revenir à une version antérieure. Le premier lancement est vide.
 
-L’objectif est de permettre à une équipe de passer d’un CSV à une API de prédiction privée en gardant la preuve du choix du modèle, de sa qualité et de la version des données utilisée.
+![Accueil de Nexora AI](docs/screens/accueil.png)
 
-![Maquette de l’accueil Nexora AI](docs/design/0.png)
+## Démarrage
 
-## Explorer la maquette
+Avec Docker Compose v2, depuis la racine du dépôt, lancer `docker compose up --build -d --wait`. Ouvrir [le studio local](http://127.0.0.1:8765) puis **Créer un compte**. Les fichiers et les modèles persistent dans le volume Docker nexora. Arrêter avec `docker compose down`. Définir NEXORA_PORT pour changer de port.
 
-Depuis la racine du dépôt, avec Python 3, lancer `python -m http.server 8765 --bind 127.0.0.1 --directory docs/design` puis ouvrir le port local 8765 dans un navigateur. Aucun paquet à installer. Utiliser le menu ou la touche Tab pour parcourir les six vues. « Importer des données » ouvre la vue Données. La maquette ne lit aucun fichier.
+<details>
+<summary>Installation Python 3.12 sans Docker</summary>
 
-![Maquette de la vue Données avant import](docs/design/1.png)
+Sur Linux ou macOS, dans un environnement virtuel neuf, exécuter les commandes suivantes.
 
-[Voir la capture mobile](docs/design/mobile.png) · Captures Chromium du prototype, sans données de démonstration.
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m uvicorn app:app --host 127.0.0.1 --port 8765
+```
 
-## Dossier de conception
+Sous Windows, activer l’environnement avec `.venv\Scripts\Activate.ps1`. Utiliser un seul worker. PostgreSQL et Node ne sont pas requis. Le stockage local est dans `var/` ou dans le répertoire indiqué par NEXORA_HOME.
 
-- [Architecture, diagrammes, stockage et sécurité](docs/architecture.md)
-- [Parcours, méthode scientifique et risques](docs/produit.md)
-- [Contrats REST et permissions](docs/api.md)
-- [Sprints, tests de réception et suite du projet](docs/backlog.md)
+</details>
 
-Le premier jalon après validation couvrira les comptes, les organisations et les projets. Les captures de l’application remplaceront celles des maquettes à mesure que les écrans seront vérifiés.
+## Premier entraînement
+
+1. Créer un projet et importer un CSV UTF-8 avec en-têtes uniques. Le fichier peut utiliser la virgule, le point-virgule, la tabulation ou la barre verticale. Utiliser le point décimal.
+2. Examiner les valeurs absentes, les distributions et les doublons. Cliquer sur **Configurer** et choisir la cible. Vérifier la proposition de tâche, en particulier pour les entiers.
+3. Exclure les identifiants et les variables qui dévoilent le résultat. N’utiliser que des observations indépendantes. Choisir la métrique et la préférence de stabilité.
+4. Entraîner puis consulter le classement et le test réservé. Le propriétaire peut déployer le gagnant s’il dépasse la référence. Copier la clé affichée une seule fois.
+5. Dans **Déploiements**, prédire ou comparer deux saisies successives. Dans **Suivi**, vérifier les appels, les erreurs et la dérive. Une nouvelle expérience ne remplace jamais automatiquement le service actif.
+
+![Import avant sélection d’un fichier](docs/screens/import.png)
+
+[Connexion](docs/screens/connexion.png) · [Version mobile](docs/screens/mobile.png) · Captures Chromium de l’application avant import, compte masqué.
+
+## Trois outils pour décider
+
+- **Préférence de stabilité** — À score moyen comparable, favoriser un modèle qui varie moins entre les partitions de validation.
+- **Comparaison de scénarios** — Saisir une première situation, changer quelques variables et comparer les prédictions. Les simulations restent hors des statistiques du service.
+- **Sensibilité locale** — Remplacer chaque variable à tour de rôle par sa médiane ou sa modalité dominante. Lire la variation de la prédiction ou de la probabilité de la classe retenue.
+
+## Vérification et documentation
+
+Lancer `python -m pytest -q` après installation des dépendances. Les tests génèrent des données éphémères dans un espace séparé. Aucune donnée utilisateur ni clé API ne doit être ajoutée à Git.
+
+| Composant | Implémentation |
+|---|---|
+| Interface adaptative, thèmes et animation Canvas | [web](web) |
+| Comptes, rôles, travaux, suivi et inférence | [app.py](app.py) |
+| Profilage, scikit-learn, Optuna TPE et MLflow | [engine.py](engine.py) |
+| Installation, API réelle, méthode et limites | [Guide technique](docs/exploitation.md) |
+| Vérifications automatiques | [Tests](tests) et [workflow CI](.github/workflows/tests.yml) |
+
+**Périmètre** — Version mono-machine destinée aux essais privés. L’isolation est par projet. Le déploiement active une route dans le serveur local. Avant une exposition publique ou l’import de données sensibles, lire les [limites de sécurité](docs/exploitation.md#sécurité-et-exploitation).
+
+Les [diagrammes](docs/architecture.md), [contrats cibles](docs/api.md), [parcours](docs/produit.md) et [sprints](docs/backlog.md) décrivent la conception initiale et les évolutions envisagées. Le schéma OpenAPI servi sous `/openapi.json` fait foi pour la version actuelle.
