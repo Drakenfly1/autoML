@@ -40,7 +40,7 @@ Sous Windows, activer l’environnement avec `.venv\Scripts\Activate.ps1`. Utili
 
 ## Flows et stockage cloud
 
-Après le lancement, **Flows** affiche chaque étape, sa durée et son journal. Cliquer sur une famille pour inspecter les essais. On peut annuler une exécution, relancer un échec et retrouver la version enregistrée dans MLflow.
+**Flows** utilise le composant graphique officiel de Prefect et le journal d’exécution Nexora. La barre bleue s’allonge pendant le calcul et passe au vert quand la tâche réussit. Cocher **Tous les essais** pour examiner chaque tâche ou choisir **Revoir le flow** pour suivre les transitions à un rythme plus lent, sans relancer l’entraînement.
 
 ![Vue Flows et journal des essais](docs/screens/flows.png)
 

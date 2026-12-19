@@ -4,14 +4,20 @@
 
 Lancer un entraînement dans Expériences. Le studio ouvre Flows sur cette exécution. Pour retrouver un ancien calcul, utiliser le sélecteur ou **Suivre le flow** dans l’historique.
 
-Le graphe suit l’ordre de calcul du worker local. Il affiche la file d’attente, la préparation, la référence, les cinq familles, l’évaluation avec les explications et le registre MLflow. Une mise à jour toutes les 1,5 seconde interroge le serveur pendant l’exécution sélectionnée. Cliquer sur une étape pour voir ses heures de début, ses durées et ses états. L’ouverture du classement donne les paramètres et scores. Les durées proviennent des changements d’état en base et incluent les frais de traitement entre essais.
+Le diagramme utilise le moteur graphique officiel [@prefecthq/graphs 3.0.11](https://www.npmjs.com/package/@prefecthq/graphs/v/3.0.11), servi localement. Les tâches s’enchaînent dans l’ordre réellement exécuté par Nexora. La barre bleue suit la tâche en cours, le vert indique une réussite, le rouge un échec et le gris une annulation. Les étapes à venir restent dans le bandeau sous le graphe.
+
+- **Chronologie** affiche les dates et les durées. **Dépendances** donne la même largeur aux tâches pour rendre visibles les plus rapides. Utiliser la molette ou les boutons de zoom, glisser pour se déplacer et cliquer sur le viseur pour recadrer.
+- **Tous les essais** sépare les essais de chaque famille en tâches individuelles. Par défaut ils sont regroupés. Sélectionner une barre ou une étape pour lire son journal, puis **Suivre la tâche active** pour retrouver la sélection automatique.
+- **Durées par tâche** présente chaque essai sur une ligne. Cette vue prend le relais lorsque WebGL ne fonctionne pas.
+- **Revoir le flow** relit le journal à raison d’environ 1,1 seconde par transition. Cette lecture pédagogique conserve les durées mesurées et ne lance aucun calcul. **Fin de lecture** revient au résultat.
+- Le studio reçoit les changements par événements serveur SSE. La connexion vérifie le projet et la session, puis transmet les événements ordonnés dès qu’un changement est détecté. Le moteur graphique consulte le dernier état reçu environ une fois par seconde. Les tâches trop brèves pour apparaître en bleu restent consultables. En cas de coupure, le client interroge le journal par HTTP. Si un proxy frontal est utilisé, désactiver la mise en mémoire tampon pour le chemin stream.
 
 - **Annuler** arrête la publication du résultat. Le calcul en cours peut se poursuivre jusqu’au prochain point de contrôle.
 - **Relancer** crée une autre exécution avec la même configuration après échec ou annulation. Le calcul repart du début. Pour modifier une cible invalide, retourner dans Expériences.
 - **Rejouer** dans Modèles utilise les paramètres enregistrés d’une expérience réussie. **Réentraîner** permet de changer de données. Le lien vers l’origine apparaît si l’expérience référence un parent.
 - Les journaux SQLite persistent après redémarrage. Une exécution interrompue est signalée en échec. Les calculs antérieurs à cette mise à jour et les modèles restaurés n’ont pas d’historique détaillé reconstitué.
 
-Le suivi s’inspire de Prefect. Il utilise le worker et la file locale de Nexora, sans serveur Prefect, planificateur récurrent ni exécution distribuée.
+Le rendu Prefect utilise le worker et la file locale de Nexora, sans serveur Prefect, planificateur récurrent ni exécution distribuée.
 
 ## Charger un objet par HTTPS
 
@@ -52,6 +58,7 @@ Préfixe `/api/{pid}`. Les mêmes règles de session et d’en-tête X-Nexora qu
 
 | Requête | Entrée et résultat | Accès |
 |---|---|---|
+| GET /flows/{jid}/stream | text/event-stream, instantanés du journal jusqu’à l’état final | Membre |
 | GET /flows/{jid} | État, horloge serveur et événements ordonnés avec étape, état, compteur et horodatage | Membre |
 | POST /cloud | JSON avec kind (csv ou model), url, name facultatif. Retourne id | Édition pour CSV, propriétaire pour modèle |
 | GET /models/{jid}/export | Paquet binaire signé | Propriétaire |

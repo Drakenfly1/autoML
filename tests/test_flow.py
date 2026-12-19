@@ -148,3 +148,54 @@ def test_rejected_flow_and_cancel(monkeypatch):
     assert (
         client.get(url + "/flows/" + jid).json()["events"][-1]["state"] == "cancelled"
     )
+
+
+def test_stream_snapshot_and_revocation():
+    import json
+    import app as server
+
+    owner = account("flow-owner")
+    reader = account("flow-reader")
+    pid = owner.post("/api/projects", json={"name": "Journal"}).json()["id"]
+    url = "/api/" + pid
+    uid = server.uid()
+    server.write(
+        "INSERT INTO jobs VALUES (?,?,?,?,'queued','En attente',0,NULL,?)",
+        uid,
+        pid,
+        "",
+        "{}",
+        time.time(),
+    )
+    path = url + "/flows/" + uid + "/stream"
+    assert reader.get(path).status_code == 404
+    assert owner.post(
+        url + "/members", json={"email": "flow-reader@example.test", "role": "lecture"}
+    ).is_success
+    from threading import Timer
+
+    timer = Timer(
+        0.4,
+        lambda: server.write(
+            "DELETE FROM members WHERE pid=? AND email=?",
+            pid,
+            "flow-reader@example.test",
+        ),
+    )
+    timer.start()
+    response = reader.get(path)
+    timer.join()
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert "event: revoked" in response.text
+    assert json.loads(response.text.splitlines()[0][6:])["state"] == "queued"
+    server.write("UPDATE jobs SET state='running',step='Préparation' WHERE id=?", uid)
+    server.write("UPDATE jobs SET step='Référence' WHERE id=?", uid)
+    assert owner.post(url + "/cancel/" + uid).is_success
+    final = json.loads(owner.get(path).text.splitlines()[0][6:])
+    assert final["state"] == "cancelled"
+    assert [event["step"] for event in final["events"]] == [
+        "En attente",
+        "Préparation",
+        "Référence",
+        "Annulé",
+    ]

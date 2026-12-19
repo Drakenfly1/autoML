@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
 from typing import Literal
 from fastapi import FastAPI, Request, Response, HTTPException, Depends, UploadFile
+from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from argon2 import PasswordHasher
@@ -507,12 +508,55 @@ def monitor(pid: str, m=Depends(access)):
 
 @app.get("/api/{pid}/flows/{jid}")
 def flow(pid: str, jid: str, m=Depends(access)):
-    found = rows(
-        "SELECT id,state,step,n,created FROM jobs WHERE pid=? AND id=?", pid, jid
+    with db() as con:
+        con.execute("BEGIN")
+        job_row = con.execute(
+            "SELECT id,state,step,n,created FROM jobs WHERE pid=? AND id=?", (pid, jid)
+        ).fetchone()
+        require(job_row, "Exécution introuvable", 404)
+        events = con.execute(
+            "SELECT state,step,n,ts FROM flow_log WHERE jid=? ORDER BY rowid", (jid,)
+        )
+        return dict(**job_row, events=[dict(e) for e in events], now=time.time())
+
+
+@app.get("/api/{pid}/flows/{jid}/stream")
+def flow_stream(pid: str, jid: str, req: Request, m=Depends(access)):
+    """Bounded snapshots allow reconnection without losing short-lived trials."""
+    initial = flow(pid, jid, m)
+
+    token = digest(req.cookies.get("nx", ""))
+
+    def snapshots():
+        snapshot = initial
+        while True:
+            yield "data: " + json.dumps(snapshot) + "\n\n"
+            if snapshot["state"] not in ("queued", "running"):
+                return
+            heartbeat = time.monotonic() + 4
+            cursor = (snapshot["state"], snapshot["step"], snapshot["n"])
+            while True:
+                time.sleep(0.12)
+                # Check session and project on each poll. Only read the journal
+                # when the worker has advanced or a heartbeat is due.
+                with db() as con:
+                    current = con.execute(
+                        """SELECT j.state,j.step,j.n FROM jobs j
+                        JOIN members m ON m.pid=j.pid
+                        JOIN sessions s ON s.email=m.email
+                        WHERE j.pid=? AND j.id=? AND s.token=? AND s.expires>?""",
+                        (pid, jid, token, time.time()),
+                    ).fetchone()
+                if current is None:
+                    yield "event: revoked\ndata: {}\n\n"
+                    return
+                if tuple(current) != cursor or time.monotonic() >= heartbeat:
+                    snapshot = flow(pid, jid, m)
+                    break
+
+    return StreamingResponse(
+        snapshots(), media_type="text/event-stream", headers={"X-Accel-Buffering": "no"}
     )
-    require(found, "Exécution introuvable", 404)
-    log = rows("SELECT state,step,n,ts FROM flow_log WHERE jid=? ORDER BY rowid", jid)
-    return dict(**found[0], events=log, now=time.time())
 
 
 def signing_key():

@@ -150,6 +150,7 @@ function orbit() {
   draw(0);
 }
 function signin() {
+  closeFlow();
   clearTimeout(poll);
   $("#app").innerHTML =
     `<div class="auth"><section class="art">${brand}<h1>Des données<br>aux <span>prédictions.</span></h1><canvas></canvas></section>
@@ -174,6 +175,7 @@ function projectForm() {
   return `<form id="create">${field("Nom du projet", "name", "text", 'required maxlength="65"')}<button class="primary">Créer le projet ${icon("plus")}</button></form>`;
 }
 async function render() {
+  closeFlow();
   clearTimeout(poll);
   if (!me) return signin();
   const current = ++stamp;
@@ -491,17 +493,11 @@ document.addEventListener("click", async (e) => {
         break;
       case "flow":
         focusedRun = id;
-        chosenStage = null;
         await go(7);
-        break;
-      case "stage":
-        chosenStage = Number(id);
-        await follow();
         break;
       case "retry": {
         const j = state.jobs.find((x) => x.id === id);
         focusedRun = (await request("jobs", j.config)).id;
-        chosenStage = null;
         await render();
         break;
       }
@@ -605,7 +601,6 @@ document.addEventListener("change", async (e) => {
   try {
     if (el.name === "flowId") {
       focusedRun = el.value;
-      chosenStage = null;
       await render();
       return;
     }
@@ -687,7 +682,6 @@ document.addEventListener("submit", async (e) => {
           })
         ).id;
         parent = null;
-        chosenStage = null;
         await go(7);
         break;
       case "predict": {
