@@ -1,0 +1,9 @@
+services:
+  studio:
+    environment:
+      NEXORA_DATABASE_FILE: /run/secrets/nexora_db
+    secrets:
+      - nexora_db
+secrets:
+  nexora_db:
+    file: ./.secrets/database-url

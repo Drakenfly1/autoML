@@ -3,8 +3,8 @@ import os
 for key in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
     os.environ[key] = "1"
 from pathlib import Path
-import secrets, sqlite3, time, json, hashlib, logging, math
-from contextlib import contextmanager
+import secrets, io, time, json, hashlib, logging, math
+from storage import Storage, database_url
 from concurrent.futures import ThreadPoolExecutor
 from typing import Literal
 from fastapi import FastAPI, Request, Response, HTTPException, Depends, UploadFile
@@ -36,15 +36,8 @@ def require(ok, msg="Accès refusé", code=403):
         raise HTTPException(code, msg)
 
 
-@contextmanager
-def db():
-    con = sqlite3.connect(root / "studio.db", timeout=15)
-    con.row_factory = sqlite3.Row
-    try:
-        with con:
-            yield con
-    finally:
-        con.close()
+store = Storage(root, database_url())
+db = store.db
 
 
 def rows(sql, *args):
@@ -55,32 +48,6 @@ def rows(sql, *args):
 def write(sql, *args):
     with db() as con:
         return con.execute(sql, args).rowcount
-
-
-with db() as con:
-    con.executescript("""
- PRAGMA journal_mode=WAL;
- CREATE TABLE IF NOT EXISTS users(email TEXT PRIMARY KEY,hash TEXT);
- CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,email TEXT,expires REAL);
- CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,name TEXT,owner TEXT,active TEXT,key TEXT);
- CREATE TABLE IF NOT EXISTS members(pid TEXT,email TEXT,role TEXT,PRIMARY KEY(pid,email));
- CREATE TABLE IF NOT EXISTS files(id TEXT PRIMARY KEY,pid TEXT,name TEXT,hash TEXT,profile TEXT);
- CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,pid TEXT,dataset TEXT,config TEXT,state TEXT,step TEXT,n INTEGER,result TEXT,created REAL);
- CREATE TABLE IF NOT EXISTS events(pid TEXT,job TEXT,ts REAL,ms REAL,bins TEXT,status INTEGER);
- CREATE INDEX IF NOT EXISTS by_job ON events(job,ts);
- CREATE TABLE IF NOT EXISTS audit(pid TEXT,email TEXT,action TEXT,ts REAL);
- CREATE TABLE IF NOT EXISTS installation(id INTEGER PRIMARY KEY, signing_key BLOB);
- INSERT OR IGNORE INTO installation VALUES (1,randomblob(32));
- CREATE TABLE IF NOT EXISTS flow_log(jid TEXT,state TEXT,step TEXT,n INTEGER,ts REAL);
- CREATE INDEX IF NOT EXISTS by_flow ON flow_log(jid);
- CREATE TRIGGER IF NOT EXISTS flow_created AFTER INSERT ON jobs BEGIN
-   INSERT INTO flow_log VALUES (NEW.id,NEW.state,NEW.step,NEW.n,NEW.created);
- END;
- CREATE TRIGGER IF NOT EXISTS flow_changed AFTER UPDATE OF step,state,n ON jobs BEGIN
-   INSERT INTO flow_log VALUES (NEW.id,NEW.state,NEW.step,NEW.n,(julianday('now')-2440587.5)*86400);
- END;
- UPDATE jobs SET state='failed',step='Serveur redémarré' WHERE state IN ('queued','running');
- """)
 
 
 @app.middleware("http")
@@ -119,7 +86,7 @@ def auth(data: Login, response: Response):
     if data.create_account:
         require(
             write(
-                "INSERT OR IGNORE INTO users VALUES (?,?)",
+                "INSERT INTO users VALUES (?,?) ON CONFLICT(email) DO NOTHING",
                 email,
                 passwords.hash(data.password),
             ),
@@ -162,6 +129,7 @@ def logout(req: Request, response: Response):
 def me(email=Depends(user)):
     return dict(
         email=email,
+        shared=store.shared,
         projects=rows(
             "SELECT id,name,role FROM projects JOIN members ON projects.id=members.pid WHERE email=?",
             email,
@@ -221,14 +189,22 @@ def share(pid: str, data: Member, m=Depends(admin)):
     if data.role == "retirer":
         write("DELETE FROM members WHERE pid=? AND email=?", pid, email)
     else:
-        write("INSERT OR REPLACE INTO members VALUES (?,?,?)", pid, email, data.role)
+        write(
+            "INSERT INTO members VALUES (?,?,?) ON CONFLICT(pid,email) DO UPDATE SET role=excluded.role",
+            pid,
+            email,
+            data.role,
+        )
     audit(pid, m, data.role + " · " + email)
     return {}
 
 
 @app.get("/api/{pid}/state")
 def state(pid: str, m=Depends(access)):
-    files = rows("SELECT * FROM files WHERE pid=? ORDER BY rowid DESC", pid)
+    files = rows(
+        "SELECT id,pid,name,hash,profile FROM files WHERE pid=? ORDER BY rowid DESC",
+        pid,
+    )
     for f in files:
         f["profile"] = json.loads(f["profile"])
     jobs = rows("SELECT * FROM jobs WHERE pid=? ORDER BY created DESC", pid)
@@ -262,15 +238,18 @@ def store_csv(pid, filename, raw, m):
     except (ValueError, IndexError, StopIteration, ml.csv.Error) as exc:
         raise HTTPException(422, "CSV UTF-8 invalide. " + str(exc)[:180])
     fid = uid()
-    (root / fid).write_bytes(raw)
-    write(
-        "INSERT INTO files VALUES (?,?,?,?,?)",
-        fid,
-        pid,
-        filename,
-        hashlib.sha256(raw).hexdigest(),
-        json.dumps(profile, allow_nan=False),
-    )
+    with db() as con:
+        store.put(con, fid, raw)
+        con.execute(
+            "INSERT INTO files(id,pid,name,hash,profile) VALUES (?,?,?,?,?)",
+            (
+                fid,
+                pid,
+                filename,
+                hashlib.sha256(raw).hexdigest(),
+                json.dumps(profile, allow_nan=False),
+            ),
+        )
     audit(pid, m, "Import · " + filename)
     return dict(id=fid)
 
@@ -305,17 +284,19 @@ def worker(jid, c, previous):
     ):
         return
     try:
-        raw = (root / c["dataset"]).read_bytes()
+        raw = store.get(c["dataset"])
         require(hashlib.sha256(raw).hexdigest() == c["hash"], "Empreinte invalide")
         path = root / (jid + ".model")
         result = ml.train(ml.parse(raw), c, path, report, previous)
         report("Registre MLflow", len(result["trials"]))
         result.update(ml.register(root, jid, path, result, c))
-        write(
-            "UPDATE jobs SET state='done',step='Terminé',result=? WHERE id=? AND state='running'",
-            json.dumps(result, allow_nan=False),
-            jid,
-        )
+        with db() as con:
+            changed = con.execute(
+                "UPDATE jobs SET state='done',step='Terminé',result=? WHERE id=? AND state='running'",
+                (json.dumps(result, allow_nan=False), jid),
+            ).rowcount
+            if changed and store.shared:
+                store.put(con, jid + ".model", path.read_bytes())
     except Cancelled:
         return
     except Exception as e:
@@ -385,14 +366,15 @@ def cancel(pid: str, jid: str, m=Depends(edit)):
     return {}
 
 
-def load(jid, r):
-    path = root / (jid + ".model")
+def load(jid, r, binary=None):
+    if binary is None:
+        binary = store.get(jid + ".model")
     require(
-        hashlib.sha256(path.read_bytes()).hexdigest() == r["digest"],
+        hashlib.sha256(binary).hexdigest() == r["digest"],
         "Pipeline altéré",
         503,
     )
-    return ml.joblib.load(path)
+    return ml.joblib.load(io.BytesIO(binary))
 
 
 @app.post("/api/{pid}/deploy/{jid}")
@@ -508,8 +490,7 @@ def monitor(pid: str, m=Depends(access)):
 
 @app.get("/api/{pid}/flows/{jid}")
 def flow(pid: str, jid: str, m=Depends(access)):
-    with db() as con:
-        con.execute("BEGIN")
+    with db(snapshot=True) as con:
         job_row = con.execute(
             "SELECT id,state,step,n,created FROM jobs WHERE pid=? AND id=?", (pid, jid)
         ).fetchone()
@@ -550,7 +531,10 @@ def flow_stream(pid: str, jid: str, req: Request, m=Depends(access)):
                 if current is None:
                     yield "event: revoked\ndata: {}\n\n"
                     return
-                if tuple(current) != cursor or time.monotonic() >= heartbeat:
+                if (
+                    tuple(current[k] for k in ("state", "step", "n")) != cursor
+                    or time.monotonic() >= heartbeat
+                ):
                     snapshot = flow(pid, jid, m)
                     break
 
@@ -566,7 +550,7 @@ def signing_key():
 @app.get("/api/{pid}/models/{jid}/export")
 def export_model(pid: str, jid: str, m=Depends(admin)):
     c, r = job(pid, jid)
-    raw = artifacts.pack(signing_key(), c, r, (root / (jid + ".model")).read_bytes())
+    raw = artifacts.pack(signing_key(), c, r, store.get(jid + ".model"))
     audit(pid, m, "Export de modèle · " + jid)
     return Response(
         raw,
@@ -583,24 +567,25 @@ def restore(pid, m, raw):
     dataset = match[0]["id"] if match else ""
     c.update(dataset=dataset, parent=None, replay=False)
     jid = uid()
-    path = root / (jid + ".model")
-    path.write_bytes(binary)
     try:
-        load(jid, r).predict(
+        load(jid, r, binary).predict(
             ml.pd.DataFrame([{f["name"]: f["base"] for f in r["schema"]}])
         )
-        write(
-            "INSERT INTO jobs VALUES (?,?,?,?,'done','Modèle importé',?,?,?)",
-            jid,
-            pid,
-            dataset,
-            json.dumps(c),
-            len(r["trials"]),
-            json.dumps(r),
-            time.time(),
-        )
+        with db() as con:
+            store.put(con, jid + ".model", binary)
+            con.execute(
+                "INSERT INTO jobs VALUES (?,?,?,?,'done','Modèle importé',?,?,?)",
+                (
+                    jid,
+                    pid,
+                    dataset,
+                    json.dumps(c),
+                    len(r["trials"]),
+                    json.dumps(r),
+                    time.time(),
+                ),
+            )
     except Exception:
-        path.unlink(missing_ok=True)
         raise HTTPException(
             422, "Ce pipeline ne peut pas être chargé sur cette installation."
         ) from None

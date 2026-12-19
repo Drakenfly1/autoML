@@ -5,3 +5,7 @@
 !web/**
 !requirements.txt
 !artifacts.py
+!storage.py
+!migrate.py
+!postgres.sql
+!sqlite.sql

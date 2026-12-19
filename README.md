@@ -24,6 +24,10 @@ Sous Windows, activer l’environnement avec `.venv\Scripts\Activate.ps1`. Utili
 
 </details>
 
+## Stockage partagé avec Supabase
+
+Le mode local reste activé par défaut. [Configurer Supabase PostgreSQL et migrer SQLite](docs/supabase.md) pour partager les projets, CSV, modèles et journaux entre plusieurs serveurs. Le raccordement utilise une connexion privée côté serveur. La page **Projet** indique le mode utilisé.
+
 ## Premier entraînement
 
 [Télécharger les trois CSV de test et voir les cibles à sélectionner](exemples/README.md)
@@ -68,6 +72,6 @@ Lancer `python -m pytest -q` après installation des dépendances. Les tests gé
 | Installation, API réelle, méthode et limites | [Guide technique](docs/exploitation.md) |
 | Vérifications automatiques | [Tests](tests) et [workflow CI](.github/workflows/tests.yml) |
 
-**Périmètre** — Version mono-machine destinée aux essais privés. L’isolation est par projet. Le déploiement active une route dans le serveur local. Avant une exposition publique ou l’import de données sensibles, lire les [limites de sécurité](docs/exploitation.md#sécurité-et-exploitation).
+**Périmètre** — Traitements locaux avec stockage partagé facultatif, pour essais privés. L’isolation est par projet. Le déploiement active une route dans le serveur local. Avant une exposition publique ou l’import de données sensibles, lire les [limites de sécurité](docs/exploitation.md#sécurité-et-exploitation).
 
 Les [diagrammes](docs/architecture.md), [contrats cibles](docs/api.md), [parcours](docs/produit.md) et [sprints](docs/backlog.md) décrivent la conception initiale et les évolutions envisagées. Le schéma OpenAPI servi sous `/openapi.json` fait foi pour la version actuelle.

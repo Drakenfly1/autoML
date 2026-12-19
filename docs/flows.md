@@ -15,7 +15,7 @@ Le diagramme utilise le moteur graphique officiel [@prefecthq/graphs 3.0.11](htt
 - **Annuler** arrête la publication du résultat. Le calcul en cours peut se poursuivre jusqu’au prochain point de contrôle.
 - **Relancer** crée une autre exécution avec la même configuration après échec ou annulation. Le calcul repart du début. Pour modifier une cible invalide, retourner dans Expériences.
 - **Rejouer** dans Modèles utilise les paramètres enregistrés d’une expérience réussie. **Réentraîner** permet de changer de données. Le lien vers l’origine apparaît si l’expérience référence un parent.
-- Les journaux SQLite persistent après redémarrage. Une exécution interrompue est signalée en échec. Les calculs antérieurs à cette mise à jour et les modèles restaurés n’ont pas d’historique détaillé reconstitué.
+- Les journaux persistent après redémarrage. Une exécution interrompue est signalée en échec en mode SQLite. En [mode partagé](supabase.md), annuler et relancer les travaux orphelins. Les calculs antérieurs à cette mise à jour et les modèles restaurés n’ont pas d’historique détaillé reconstitué.
 
 Le rendu Prefect utilise le worker et la file locale de Nexora, sans serveur Prefect, planificateur récurrent ni exécution distribuée.
 
@@ -48,7 +48,7 @@ https://raw.githubusercontent.com/Drakenfly1/autoML/main/exemples/clients.csv
 2. Dans le projet de destination de cette installation, ouvrir **Modèles → Importer un modèle**. Saisir le lien de lecture de l’objet ou choisir le paquet local (100 Mo maximum).
 3. Vérifier le rapport et déployer manuellement. Si nécessaire, revenir à la version précédente en la sélectionnant puis en la déployant à nouveau.
 
-Le paquet contient le pipeline, la configuration, le schéma et le rapport. Il ne joint pas le CSV mais peut contenir des informations d’entraînement sensibles, notamment les observations transformées d’un modèle de voisins. La signature HMAC assure l’intégrité et l’origine, sans chiffrement. La clé aléatoire est propre à la base studio.db. Protéger cette base et sauvegarder le volume complet. Une autre installation, une base réinitialisée ou une version scikit-learn incompatible ne peuvent pas restaurer le paquet.
+Le paquet contient le pipeline, la configuration, le schéma et le rapport. Il ne joint pas le CSV mais peut contenir des informations d’entraînement sensibles, notamment les observations transformées d’un modèle de voisins. La signature HMAC assure l’intégrité et l’origine, sans chiffrement. La clé aléatoire est propre à la base Nexora (studio.db ou PostgreSQL). Protéger cette base et sauvegarder le volume complet. Une autre installation, une base réinitialisée ou une version scikit-learn incompatible ne peuvent pas restaurer le paquet.
 
 La vérification de signature précède la désérialisation. La restauration effectue une prédiction de contrôle, conserve la référence MLflow d’origine et crée une entrée dans le projet sans réentraîner ni créer un nouveau run MLflow. Pour rejouer, importer le CSV identique **avant** le paquet afin de retrouver son empreinte SHA-256. Sans ce fichier, la prédiction et l’activation restent disponibles.
 

@@ -462,7 +462,7 @@ async function monitor() {
  )}`;
 }
 function settings() {
-  return `<small>Projet · ${esc(project.role)}</small><h1>${esc(project.name)}</h1>${action("new", "Nouveau projet", "plus", "primary")}
+  return `<p class="pill">${icon("database")} ${me.shared ? "Stockage partagé · PostgreSQL" : "Stockage local · SQLite"}</p><br><small>Projet · ${esc(project.role)}</small><h1>${esc(project.name)}</h1>${action("new", "Nouveau projet", "plus", "primary")}
  ${
    isAdmin()
      ? `<h2>Accès au projet</h2><form id="share" class="card">${table(
